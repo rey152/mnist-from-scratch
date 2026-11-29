@@ -1,0 +1,14 @@
+{
+  "model": {
+    "hidden_layers": [128, 64],
+    "bias_initialization": 0.0
+  },
+  "training": {
+    "learning_rate": 0.01,
+    "batch_size": 50,
+    "epochs": 10
+  },
+  "experiment": {
+    "runs": 10
+  }
+}
