@@ -1,6 +1,5 @@
 import numpy as np
 import json
-import math
 import time
 import copy
 import random
@@ -96,9 +95,8 @@ def bp(model, inputSet, imageIDSet, outputSet):
         output = outputSet[ID]
         s = output[-1]
 
-        dsdz = -s[y] * s
-        dsdz[y] = s[y] * (1 - s[y])
-        partial = dsdz * (-1/s[y])
+        partial = s.copy()
+        partial[y] = -(1 - s[y])
 
         for l in range(len(model)-1, -1, -1):
             prev = input if l == 0 else output[l-1]
@@ -128,8 +126,9 @@ def softmax(z):
   return exp_z / np.sum(exp_z, axis=0)
 
 def cost(expected, output):
-    prob = output[-1][expected][0]
-    return -math.log(prob) if prob != 0 else float("inf")
+    z = output[-2]
+    zMax = np.max(z)
+    return float(np.log(np.sum(np.exp(z - zMax))) + zMax - z[expected][0])
     
 if __name__ == "__main__":
     sys.exit(main())
