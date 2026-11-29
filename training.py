@@ -87,71 +87,33 @@ def run_batch(model, l):
 def bp(model, inputSet, imageIDSet, outputSet):
 
     tunedModel = copy.deepcopy(model)
+    weightTune = [np.zeros_like(layer[WEIGHTS]) for layer in model]
+    biasTune = [np.zeros_like(layer[BIAS]) for layer in model]
 
-    for l in range(len(model)-1, -1, -1):
+    for ID in inputSet:
+        y = imageIDSet[ID]
+        input = inputSet[ID]
+        output = outputSet[ID]
+        s = output[-1]
+
+        dsdz = -s[y] * s
+        dsdz[y] = s[y] * (1 - s[y])
+        partial = dsdz * (-1/s[y])
+
+        for l in range(len(model)-1, -1, -1):
+            prev = input if l == 0 else output[l-1]
+            weightTune[l] += partial @ prev.T
+            biasTune[l] += partial
+            if l > 0:
+                partial = (model[l][WEIGHTS].T @ partial) * (output[l-1] > 0)
+
+    for l in range(len(model)):
         layer = tunedModel[l]
-        w = model[l][WEIGHTS]
-        b = model[l][BIAS]
-        for o in range(len(w)):
-            for i in range(len(w[o])):
-                weightTune = []
-                for ID in inputSet:
-                    y = imageIDSet[ID]
-                    input = inputSet[ID]
-                    output = outputSet[ID]
-                    partial = {o: input[i]} if l == 0 else {o: output[l-1][i]}
-                    nCount = len(output[l+1]) if l+1 < len(model) else 0
-                    affected = [i for i in range(nCount)]
-                    affector = [o]
-                    for k in range(l+1, len(model)):
-                        next_ = {}
-                        for a in affected:
-                            effects = 0
-                            for e in affector:
-                                if output[k-1][e] == 0:
-                                    continue
-                                effects += model[k][WEIGHTS][a][e] * partial.get(e, 1)
-                            next_[a] = effects
-                        affector = affected
-                        nCount = len(output[k+1])
-                        affected = [i for i in range(nCount)]
-                        partial = next_
-                    s = output[-1]
-                    gradient = sum(partial.get(k, 0) * (s[y]*(1-s[y]) if k == y else -s[y]*s[k]) for k in range(len(s))) * (-1/s[y])
-                    weightTune.append(gradient)
+        weightAVG = weightTune[l] / len(inputSet)
+        biasAVG = biasTune[l] / len(inputSet)
+        layer[WEIGHTS] = layer[WEIGHTS] - weightAVG*CONFIG["training"]["learning_rate"]
+        layer[BIAS] = layer[BIAS] - biasAVG*CONFIG["training"]["learning_rate"]
 
-                weightAVG = sum(weightTune) / len(weightTune)
-                layer[WEIGHTS][o][i] = layer[WEIGHTS][o][i] - weightAVG[0]*CONFIG["training"]["learning_rate"]
-
-        for target in range(len(b)):
-            biasTune = []
-            for ID in inputSet:
-                y = imageIDSet[ID]
-                output = outputSet[ID]
-                partial = {target: 1}
-                nCount = len(output[l+1]) if l+1 < len(model) else 0
-                affected = [i for i in range(nCount)]
-                affector = [target]
-                for k in range(l+1, len(model)):
-                    next_ = {}
-                    for a in affected:
-                        effects = 0
-                        for e in affector:
-                            if output[k-1][e] == 0:
-                                continue
-                            effects += model[k][WEIGHTS][a][e] * partial.get(e, 1)
-                        next_[a] = effects
-                    affector = affected
-                    nCount = len(output[k+1])
-                    affected = [i for i in range(nCount)]
-                    partial = next_
-                s = output[-1]
-                gradient = sum(partial.get(k, 0) * (s[y]*(1-s[y]) if k == y else -s[y]*s[k]) for k in range(len(s))) * (-1/s[y])
-                biasTune.append(gradient)
-
-            biasAVG = sum(biasTune) / len(biasTune)
-            layer[BIAS][target] = layer[BIAS][target] - biasAVG[0]*CONFIG["training"]["learning_rate"]
-    
     return tunedModel
 
 
@@ -159,8 +121,7 @@ def bp(model, inputSet, imageIDSet, outputSet):
 
 
 def activate(output):
-    for i in range(len(output)):
-        output[i] = max(0, output[i])
+    np.maximum(output, 0, out=output)
 
 def softmax(z):
   exp_z = np.exp(z - np.max(z, axis=0))
