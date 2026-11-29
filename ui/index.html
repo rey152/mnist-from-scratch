@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mnist, from scratch</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230d0e0b'/><circle cx='8' cy='8' r='5.5' fill='none' stroke='%23c9ec7a' stroke-width='1.4'/><circle cx='8' cy='8' r='2' fill='%23ece7dc'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">mnist, <span class="dim">from scratch</span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-view="train" aria-selected="true">Train</button>
+    <button role="tab" data-view="test" aria-selected="false">Test</button>
+  </nav>
+  <div class="conn" id="conn"><span class="dot"></span><span id="conn-label">connecting</span></div>
+</header>
+
+<section class="deck" aria-label="Training controls">
+  <div class="transport">
+    <button class="icon" id="reset" title="Reset: new random weights" aria-label="Reset">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4h4"/></svg>
+    </button>
+    <button class="play" id="play" title="Train / pause (space)" aria-label="Train">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path id="play-icon" d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button class="icon" id="step" title="Train one batch (→)" aria-label="Train one batch">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5v14l9-7zM17 5h2v14h-2z"/></svg>
+    </button>
+  </div>
+  <div class="readout">
+    <div><span class="k">run</span><output id="s-run">1</output></div>
+    <div><span class="k">epoch</span><output id="s-epoch">1</output></div>
+    <div><span class="k">batch</span><output id="s-batch">0</output></div>
+    <div><span class="k">speed</span><output id="s-sps">–</output><small id="s-eta">&nbsp;</small></div>
+  </div>
+  <div class="recipe">
+    <div class="arch" id="arch" aria-label="Architecture"></div>
+    <div class="params">
+      <label>learning rate <select id="c-lr" data-key="training.learning_rate"></select></label>
+      <label>batch <select id="c-bs" data-key="training.batch_size"></select></label>
+      <label>epochs <input id="c-ep" type="number" min="1" max="1000" step="1" data-key="training.epochs"></label>
+      <label>runs <input id="c-runs" type="number" min="1" max="100" step="1" data-key="experiment.runs"></label>
+      <label>bias init <input id="c-bias" type="number" min="-1" max="1" step="0.01" data-key="model.bias_initialization"></label>
+    </div>
+  </div>
+</section>
+<div class="progress" title="Progress over all runs"><i id="s-bar"></i></div>
+
+<main class="view" id="view-train">
+  <section class="sec span-5">
+    <header><h2>Network</h2><span class="q">what connects to what, and how strongly</span></header>
+    <canvas id="net" class="square"></canvas>
+    <p class="note">Read it from the centre out: the pixels, then each hidden layer as a ring, then the ten digits. Segment brightness is how much a neuron fires on the test set; faint <span class="n">lilac</span> ones never fire. Threads are the strongest weights, <span class="p">lime</span> positive, <span class="n">lilac</span> negative. Hover a neuron to isolate it.</p>
+  </section>
+
+  <section class="sec span-7">
+    <header><h2>Learning</h2><span class="q">is it getting better, and is it overfitting</span></header>
+    <div class="kpis">
+      <div class="kpi"><span class="k">test accuracy</span><div class="v" id="k-acc">–</div></div>
+      <div class="kpi sub"><span class="k">test loss</span><div class="v" id="k-test">–</div></div>
+      <div class="kpi sub"><span class="k">train loss</span><div class="v" id="k-train">–</div></div>
+      <div class="kpi sub"><span class="k">gap</span><div class="v" id="k-gap">–</div></div>
+    </div>
+    <div class="charts">
+      <div><span class="k">loss, log scale</span><canvas class="chart" id="chart-loss"></canvas></div>
+      <div><span class="k">error rate, log scale</span><canvas class="chart" id="chart-err"></canvas></div>
+    </div>
+    <div class="k" style="margin-top:30px;font:12px var(--mono)">error per digit, test set, shared log scale</div>
+    <canvas id="digits" style="width:100%;height:170px;margin-top:8px"></canvas>
+    <div class="legend"><span><i></i>test, all 10k</span><span><i class="train"></i>train, 2k sample</span><span><i class="prev"></i>earlier runs</span><span><i class="lr"></i>learning-rate change</span></div>
+    <div class="runs" id="runs"></div>
+  </section>
+
+  <section class="sec span-8">
+    <header>
+      <h2>Receptive fields</h2><span class="q">what pattern each neuron responds to</span>
+      <div class="seg end" id="field-layers" role="group" aria-label="Layer"></div>
+      <div class="seg" id="field-mode" role="group" aria-label="Show">
+        <button aria-pressed="false" title="The weights as they are now">weights</button>
+        <button aria-pressed="true" title="Now minus the random weights the run started from">learned Δ</button>
+      </div>
+    </header>
+    <canvas id="fields"></canvas>
+    <p class="note">Each tile is one neuron's weights laid back onto the 28×28 image. Deeper layers are linearised (W<sub>l</sub>···W<sub>1</sub>, ReLUs ignored), so the output tiles are the digit templates the network is building. Layer 1 starts as random noise and SGD only nudges it, so <b>learned Δ</b> shows just what training has added.</p>
+  </section>
+
+  <section class="sec span-4">
+    <header><h2>Confusion</h2><span class="q">which digits get mixed up</span></header>
+    <canvas id="confusion"></canvas>
+    <p class="note">Rows are the true digit, columns the guess, over all 10,000 test images. <span class="p">Lime</span> diagonal is recall %, <span class="n">lilac</span> cells count mistakes.</p>
+  </section>
+
+  <section class="sec span-7">
+    <header><h2>Layer health</h2><span class="q">is each layer still learning, or stuck</span></header>
+    <div class="health" id="health"></div>
+    <p class="note">Update ratio is ‖ΔW‖ / ‖W‖ per batch. Around 10<sup>-3</sup> (the band) is a healthy step. Far below and the layer is frozen, far above and it is thrashing.</p>
+  </section>
+
+  <section class="sec span-5">
+    <header><h2>Confident mistakes</h2><span class="q">what it gets wrong while being sure</span></header>
+    <div class="tiles" id="mistakes"></div>
+    <p class="note">True label → <span class="n">guess</span>, then confidence. Click one to trace it through the network.</p>
+  </section>
+</main>
+
+<main class="view" id="view-test" hidden>
+  <section class="sec span-3">
+    <header><h2>Input</h2><button class="btn end" id="clear">clear</button></header>
+    <div class="padwrap"><canvas id="pad" width="280" height="280" aria-label="Drawing pad"></canvas><div class="hint" id="pad-hint">draw a digit</div></div>
+    <label class="pick">model<select id="model-pick"></select></label>
+    <h3>test set samples <button class="btn" id="shuffle" style="margin-left:auto">shuffle</button></h3>
+    <div class="tiles samples" id="samples"></div>
+  </section>
+
+  <section class="sec span-6">
+    <header><h2>Forward pass</h2><span class="q">how the signal travels to an answer</span></header>
+    <canvas id="flow" class="square"></canvas>
+    <p class="note">At the centre is the 28×28 the network actually sees: your drawing cropped and centred like MNIST. Ring brightness is activation. Threads are the largest <b>weight × activation</b> terms feeding the next ring.</p>
+  </section>
+
+  <section class="sec span-3">
+    <header><h2>Prediction</h2></header>
+    <div class="verdict"><span class="d" id="p-digit">–</span><span class="c" id="p-conf"></span></div>
+    <div class="probs" id="probs"></div>
+    <h3>evidence for&nbsp;<span id="ev-class" style="color:var(--ink)">–</span></h3>
+    <canvas id="evidence" width="28" height="28"></canvas>
+    <div class="scale"><span>against</span><i></i><span>for</span></div>
+    <div class="evrow" id="evrow"></div>
+    <p class="note">Input × gradient of that digit's score. Click a bar or tile to ask "why not a 3?".</p>
+  </section>
+</main>
+
+<div class="tip" id="tip" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
